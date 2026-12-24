@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>WOD timer</title>
+<meta name="apple-mobile-web-app-title" content="WOD timer">
+<meta name="theme-color" content="#121314">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+@font-face{font-family:Archivo;src:url(archivo.woff2) format("woff2");font-weight:100 900;font-stretch:62% 125%;font-display:swap}
+/*
+VOICE: kort, gespierd, gym-vloer. Geen franje, alles in één oogopslag vanaf 3 meter.
+IDEA: de LED-wandklok in een CrossFit-box: enorme cijfers, kleur zegt de fase.
+PICTURE: de klok zelf; in het setupscherm de totale duur groot als voorproef.
+COLOUR and TYPE: wit/rubberzwart, signaalrood = werk, blauw = rust, geel = klaarmaken. Archivo breed 800.
+LAYOUT: setup in één kolom (modus, instellingen, start); lopend = schermvullende klok, knoppen onderaan.
+*/
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f2,#121314);--card:light-dark(#fff,#1d1f21);--ink:light-dark(#111,#f2f2f0);--mute:light-dark(#6b6b6b,#9a9c9e);--line:light-dark(#dcdcd8,#2c2f32);--red:#e4002b;--blue:#1f6fd6;--yel:#f5c400}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto;padding:calc(20px + env(safe-area-inset-top)) max(4vw,16px) calc(40px + env(safe-area-inset-bottom))}
+h1{font-size:32px;line-height:1.05;margin:4px 0 16px;font-weight:900;font-stretch:112%;letter-spacing:-.01em}
+.modes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;background:var(--card);border:1px solid var(--line);padding:5px;border-radius:14px}
+.modes button{min-height:46px;border-radius:10px;font-weight:800;font-size:15px;font-stretch:105%}
+.modes button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.preview{margin:18px 0 8px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 18px;text-align:center}
+.preview .big{font-size:clamp(64px,22vw,120px);font-weight:850;font-stretch:118%;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.preview .sub{color:var(--mute);margin-top:8px}
+.fields{display:grid;gap:10px;margin-top:14px}
+.f{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 16px}
+.f .lab{flex:1;font-weight:700}
+.f .val{min-width:4.2em;text-align:center;font-size:22px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.step{width:48px;height:48px;border-radius:12px;background:var(--bg);font-size:26px;font-weight:700;line-height:1}
+.toggle{display:flex;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 16px;font-weight:700;min-height:66px}
+.sw{width:58px;height:34px;border-radius:20px;background:var(--line);position:relative;transition:background .2s}
+.sw::after{content:"";position:absolute;top:4px;left:4px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw[aria-checked=true]{background:var(--red)}.sw[aria-checked=true]::after{transform:translateX(24px)}
+.toggle select{font:inherit;font-size:16px;min-height:46px;max-width:58%;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px}
+.tv{display:flex;gap:10px;align-items:center}.test{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-weight:800}
+.go{display:block;width:100%;margin-top:18px;min-height:68px;border-radius:18px;background:var(--red);color:#fff;font-size:24px;font-weight:900;font-stretch:115%}
+.hint{color:var(--mute);font-size:14px;margin-top:14px;text-align:center}
+/* running */
+#run{position:fixed;inset:0;display:none;flex-direction:column;background:#121314;color:#fff;transition:background .25s;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#run.on{display:flex}
+#run[data-k=work]{background:var(--red)}#run[data-k=rest]{background:var(--blue)}#run[data-k=prep]{background:var(--yel);color:#111}#run[data-k=done]{background:#121314}
+.top{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;font-weight:800;font-size:18px}
+.top button{min-width:44px;min-height:44px;font-size:15px;border:2px solid currentColor;border-radius:12px;padding:0 14px;font-weight:800}
+.clock{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 10px}
+.phase{font-size:clamp(22px,6vw,40px);font-weight:900;font-stretch:120%;text-transform:none}
+.time{font-size:clamp(96px,30vw,min(340px,40vh));font-weight:850;font-stretch:125%;line-height:.95;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.rinfo{font-size:clamp(18px,5vw,30px);font-weight:700;opacity:.85;margin-top:6px;font-variant-numeric:tabular-nums}
+.bar{height:8px;background:rgba(255,255,255,.25);margin:0 18px;border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:currentColor;width:0}
+.laps{display:flex;gap:8px;overflow-x:auto;padding:12px 18px 0;font-variant-numeric:tabular-nums;font-size:15px;min-height:42px}
+.laps span{flex:none;border:1.5px solid currentColor;border-radius:10px;padding:4px 10px;opacity:.9;white-space:nowrap}
+.ctrl{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;padding:14px 18px 20px}
+.ctrl button{min-height:76px;border-radius:18px;font-size:22px;font-weight:900;font-stretch:112%;background:rgba(0,0,0,.28)}
+#run[data-k=prep] .ctrl button{background:rgba(0,0,0,.12)}
+.ctrl .lap{background:#fff;color:#111}
+.ctrl .lap[hidden]{display:block;visibility:hidden}
+@media(prefers-reduced-motion:reduce){#run,.sw,.sw::after{transition:none}}
+@media(min-width:900px) and (orientation:landscape){.ctrl{max-width:720px;width:100%;margin:0 auto}}
+</style>
+</head>
+<body>
+<main class="wrap" id="setup">
+  <h1>WOD timer</h1>
+  <div class="modes" role="group" aria-label="Modus" id="modes"></div>
+  <div class="preview"><div class="big" id="pv">12:00</div><div class="sub" id="pvs"></div></div>
+  <div class="fields" id="fields"></div>
+  <div class="fields">
+    <div class="toggle"><span>10 s aftellen vooraf</span><button class="sw" role="switch" id="prepSw" aria-checked="true" aria-label="10 seconden aftellen"></button></div>
+    <div class="toggle"><span>Stem (rondes, halfway)</span><span class="tv"><button class="test" id="voxTest">Test</button><button class="sw" role="switch" id="voiceSw" aria-checked="true" aria-label="Stem"></button></span></div>
+    <div class="toggle"><span>Geluid</span><button class="sw" role="switch" id="sndSw" aria-checked="true" aria-label="Geluid"></button></div>
+  </div>
+  <button class="go" id="go">Start</button>
+  <p class="hint">Speelt samen met Spotify of andere muziek. Zet je telefoon niet op stil, anders hoor je de timer niet. Instellingen worden onthouden.</p>
+</main>
+
+<section id="run" data-k="prep" aria-live="off">
+  <div class="top"><span id="rmode">AMRAP</span><button id="stop">Stop</button></div>
+  <div class="clock">
+    <div class="phase" id="phase">Klaar…</div>
+    <div class="time" id="time">0:10</div>
+    <div class="rinfo" id="rinfo"></div>
+  </div>
+  <div class="bar"><i id="prog"></i></div>
+  <div class="laps" id="laps"></div>
+  <div class="ctrl">
+    <button id="pause">Pauze</button>
+    <button class="lap" id="lap">+1 ronde</button>
+  </div>
+</section>
+
+<script src="clips.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const MODES={
+  amrap:{name:'AMRAP',laps:true,fields:[{k:'time',l:'Tijd',u:'min',step:1,min:1,max:90,d:12}]},
+  fortime:{name:'For Time',laps:true,fields:[{k:'cap',l:'Time cap',u:'min',step:1,min:1,max:90,d:20}]},
+  emom:{name:'EMOM',laps:false,fields:[{k:'every',l:'Elke',u:'s',step:15,min:15,max:600,d:60},{k:'rounds',l:'Rondes',u:'x',step:1,min:1,max:99,d:10}]},
+  tabata:{name:'Tabata',laps:false,fields:[{k:'work',l:'Werk',u:'s',step:5,min:5,max:600,d:20},{k:'rest',l:'Rust',u:'s',step:5,min:0,max:600,d:10},{k:'rounds',l:'Rondes',u:'x',step:1,min:1,max:99,d:8}]}
+};
+let cfg={mode:'amrap',prep:true,snd:true,voice:true,v:{}};
+try{const s=JSON.parse(localStorage.getItem('wodtimer')||'null');if(s&&MODES[s.mode])cfg=Object.assign(cfg,s)}catch(e){}
+for(const m in MODES){cfg.v[m]=cfg.v[m]||{};for(const f of MODES[m].fields)if(cfg.v[m][f.k]==null)cfg.v[m][f.k]=f.d}
+const save=()=>{try{localStorage.setItem('wodtimer',JSON.stringify(cfg))}catch(e){}};
+if(!cfg.mig2){cfg.voice=true;cfg.mig2=1;save()}
+
+const mmss=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
+const fmtVal=(f,v)=>f.u==='min'?`${v} min`:f.u==='s'?mmss(v):`${v}×`;
+
+function build(){
+  const v=cfg.v[cfg.mode],segs=[];
+  if(cfg.prep)segs.push({k:'prep',l:'Klaar…',d:10});
+  if(cfg.mode==='amrap')segs.push({k:'work',l:'AMRAP',d:v.time*60});
+  if(cfg.mode==='fortime')segs.push({k:'work',l:'For Time',d:v.cap*60,up:true});
+  if(cfg.mode==='emom')for(let r=1;r<=v.rounds;r++)segs.push({k:'work',l:'EMOM',d:v.every,r,n:v.rounds});
+  if(cfg.mode==='tabata')for(let r=1;r<=v.rounds;r++){segs.push({k:'work',l:'Werk',d:v.work,r,n:v.rounds});if(v.rest&&r<v.rounds)segs.push({k:'rest',l:'Rust',d:v.rest,r,n:v.rounds})}
+  let t=0;for(const s of segs){s.s=t;t+=s.d*1000;s.e=t}
+  return segs;
+}
+
+function renderSetup(){
+  $('modes').innerHTML=Object.entries(MODES).map(([k,m])=>`<button data-m="${k}" aria-pressed="${k===cfg.mode}">${m.name}</button>`).join('');
+  const M=MODES[cfg.mode],v=cfg.v[cfg.mode];
+  $('fields').innerHTML=M.fields.map(f=>`<div class="f"><span class="lab">${f.l}</span><button class="step" data-k="${f.k}" data-d="-1" aria-label="${f.l} minder">−</button><span class="val">${fmtVal(f,v[f.k])}</span><button class="step" data-k="${f.k}" data-d="1" aria-label="${f.l} meer">+</button></div>`).join('');
+  const segs=build(),tot=(segs.length?segs[segs.length-1].e:0)/1000-(cfg.prep?10:0);
+  $('pv').textContent=mmss(tot);
+  $('pvs').textContent=cfg.mode==='amrap'?'Zoveel mogelijk rondes':cfg.mode==='fortime'?'Telt op tot de time cap':cfg.mode==='emom'?`${v.rounds} rondes van ${mmss(v.every)}`:`${v.rounds}× ${v.work}s werk / ${v.rest}s rust`;
+  $('prepSw').setAttribute('aria-checked',cfg.prep);$('sndSw').setAttribute('aria-checked',cfg.snd);$('voiceSw').setAttribute('aria-checked',cfg.voice);
+}
+$('modes').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cfg.mode=b.dataset.m;save();renderSetup()});
+$('fields').addEventListener('click',e=>{const b=e.target.closest('.step');if(!b)return;const f=MODES[cfg.mode].fields.find(x=>x.k===b.dataset.k),v=cfg.v[cfg.mode];v[f.k]=Math.min(f.max,Math.max(f.min,v[f.k]+f.step*b.dataset.d));save();renderSetup()});
+$('prepSw').onclick=()=>{cfg.prep=!cfg.prep;save();renderSetup()};
+$('voxTest').onclick=()=>{setMix();try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){ac=null}if(!CLIPS){$('voxTest').textContent='Fout'}else say('r1',true)};
+$('voiceSw').onclick=()=>{cfg.voice=!cfg.voice;save();renderSetup()};
+$('sndSw').onclick=()=>{cfg.snd=!cfg.snd;save();renderSetup()};
+
+/* audio */
+let ac=null;
+const out=()=>ac.destination;
+function tone(type,freq,t,dur,vol,dest){const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=freq;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.004);g.gain.setValueAtTime(vol,t+dur*.75);g.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g).connect(dest||ac.destination);o.start(t);o.stop(t+dur+.02);return o}
+let nb=null;
+function shot(t){
+  if(!nb){nb=ac.createBuffer(1,ac.sampleRate*.8,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+  const n=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();n.buffer=nb;f.type='lowpass';f.frequency.setValueAtTime(9000,t);f.frequency.exponentialRampToValueAtTime(250,t+.45);
+  g.gain.setValueAtTime(1,t);g.gain.exponentialRampToValueAtTime(.0001,t+.6);n.connect(f).connect(g).connect(ac.destination);n.start(t);n.stop(t+.7);
+  const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.setValueAtTime(140,t);o.frequency.exponentialRampToValueAtTime(40,t+.3);og.gain.setValueAtTime(1,t);og.gain.exponentialRampToValueAtTime(.0001,t+.35);o.connect(og).connect(ac.destination);o.start(t);o.stop(t+.4);
+}
+function buzz(t,dur){const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=2500;f.connect(ac.destination);tone('sawtooth',155,t,dur,.55,f);tone('sawtooth',158,t,dur,.55,f);tone('square',78,t,dur,.45,f)}
+function sound(kind){
+  if(!cfg.snd||!ac)return;const t=ac.currentTime+.01;
+  if(kind==='go'){tone('square',800,t,.7,.9);tone('square',400,t,.7,.35)}
+  else if(kind==='rest')buzz(t,.8);
+  else if(kind==='tick'){tone('sawtooth',330,t,.2,.7);tone('square',165,t,.2,.5)}
+  else if(kind==='end'){buzz(t,1.6)}
+  else if(kind==='lap')tone('square',520,t,.09,.6);
+}
+let CLIPS=window.WOD_CLIPS||null;const BUF={};
+function dec(k){return new Promise(ok=>{
+  if(BUF[k]&&BUF[k]!=='…')return ok(BUF[k]);if(!CLIPS||!CLIPS[k]||!ac)return ok(null);
+  try{const bin=atob(CLIPS[k]),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+    ac.decodeAudioData(u.buffer,b=>{BUF[k]=b;ok(b)},()=>ok(null))}catch(e){ok(null)}})}
+function decodeAll(){if(!CLIPS||!ac)return;for(const k in CLIPS)if(!BUF[k]){BUF[k]='…';dec(k).then(b=>{if(!b)delete BUF[k]})}}
+function say(key,force){
+  if((!cfg.voice&&!force)||!ac)return;const t0=performance.now();
+  const play=b=>{if(!b||performance.now()-t0>1500)return;const src=ac.createBufferSource(),g=ac.createGain();g.gain.value=1;src.buffer=b;src.connect(g).connect(ac.destination);src.start()};
+  const b=BUF[key];if(b&&b!=='…')play(b);else{delete BUF[key];dec(key).then(play)}
+}
+function setMix(){try{const as=navigator.audioSession||(window.top&&window.top.navigator.audioSession);if(as&&as.type!=='ambient')as.type='ambient'}catch(e){try{navigator.audioSession&&(navigator.audioSession.type='ambient')}catch(_){}}}
+setMix();
+let wl=null;
+async function wake(on){try{if(on&&navigator.wakeLock)wl=await navigator.wakeLock.request('screen');else if(wl){await wl.release();wl=null}}catch(e){}}
+
+/* run state */
+let half=-1,resumed=false,segs=[],acc=0,t0=0,running=false,done=false,cur=-1,lastSec=null,laps=[],raf=0;
+const elapsed=()=>acc+(running?performance.now()-t0:0);
+function start(){
+  setMix();try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){ac=null}
+  decodeAll();segs=build();half=-1;acc=0;cur=-1;lastSec=null;laps=[];done=false;running=true;t0=performance.now();
+  $('rmode').textContent=MODES[cfg.mode].name;$('lap').hidden=!MODES[cfg.mode].laps;$('pause').textContent='Pauze';$('laps').innerHTML='';
+  $('run').classList.add('on');wake(true);
+  try{document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}
+  loop();
+}
+function stop(){try{ac&&ac.suspend()}catch(e){}running=false;cancelAnimationFrame(raf);$('run').classList.remove('on');wake(false);try{document.fullscreenElement&&document.exitFullscreen()}catch(e){}renderSetup()}
+function finish(){
+  done=true;running=false;const last=segs[segs.length-1];acc=last.e;
+  const R=$('run');R.dataset.k='done';$('phase').textContent='Klaar!';
+  const main=segs.find(s=>s.k==='work');
+  $('time').textContent=main&&main.up?mmss(laps.length?laps[laps.length-1]:last.d):mmss(0);
+  $('rinfo').textContent=MODES[cfg.mode].laps?`${laps.length} ronde${laps.length===1?'':'s'}`:'Goed gedaan';
+  $('prog').style.width='100%';$('pause').textContent='Opnieuw';sound('end');
+}
+function loop(){
+  const el=elapsed();
+  if(el>=segs[segs.length-1].e){if(!done)finish();return}
+  let i=segs.findIndex(s=>el<s.e);const s=segs[i];
+  if(i!==cur){
+    cur=i;lastSec=null;const R=$('run');R.dataset.k=s.k;$('phase').textContent=s.l;resumed=false;
+    if(!resumed&&(i>0||s.k!=='prep'))sound(s.k==='rest'?'rest':'go');
+    if(!resumed&&s.k==='work'&&s.r){const r=s.r,n=s.n;setTimeout(()=>{if(running)say(r===n?'last':'r'+r)},800)}
+  }
+  const inSeg=(el-s.s)/1000,rem=s.d-inSeg;
+  $('time').textContent=s.up?mmss(Math.floor(inSeg)):mmss(Math.ceil(rem));
+  const remS=Math.ceil(rem);
+  if(s.k==='work'&&s.d>=20&&half!==i&&inSeg>=s.d/2){half=i;if(inSeg<s.d/2+2)say('half')}
+  if(remS!==lastSec){lastSec=remS;if(remS<=3&&remS>=1)sound('tick')}
+  let info='';
+  if(s.r)info=`Ronde ${s.r} / ${s.n}`;
+  else if(s.k==='prep')info=MODES[cfg.mode].name;
+  else if(MODES[cfg.mode].laps)info=`${laps.length} ronde${laps.length===1?'':'s'}${s.up?' · cap '+mmss(s.d):''}`;
+  $('rinfo').textContent=info;
+  $('prog').style.width=(inSeg/s.d*100).toFixed(2)+'%';
+  if(running)raf=requestAnimationFrame(loop);
+}
+$('pause').onclick=()=>{
+  if(done){start();return}
+  if(running){acc=elapsed();running=false;cancelAnimationFrame(raf);$('pause').textContent='Verder';$('phase').textContent='Pauze'}
+  else{running=true;t0=performance.now();cur=-1;resumed=true;$('pause').textContent='Pauze';try{ac&&ac.resume()}catch(e){};loop()}
+};
+$('lap').onclick=()=>{
+  if(done||!running)return;const s=segs[cur];if(!s||s.k!=='work')return;
+  const t=(elapsed()-s.s)/1000;laps.push(t);sound('lap');
+  const prev=laps.length>1?laps[laps.length-2]:0;
+  const el=document.createElement('span');el.textContent=`R${laps.length} ${mmss(t)} (+${mmss(t-prev)})`;
+  $('laps').prepend(el);
+  if(s.up)$('rinfo').textContent=`${laps.length} ronde${laps.length===1?'':'s'} · cap ${mmss(s.d)}`;
+};
+$('stop').onclick=stop;
+$('go').onclick=start;
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&running){wake(true);loop()}});
+document.addEventListener('keydown',e=>{if(!$('run').classList.contains('on'))return;if(e.code==='Space'){e.preventDefault();$('pause').click()}if(e.key==='Enter')$('lap').click();if(e.key==='Escape')stop()});
+renderSetup();
+if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
